@@ -1,5 +1,7 @@
 pandas
 matplotlib
-seaborn
 requests
+holidays
+scikit-learn
 jupyter
+streamlit
