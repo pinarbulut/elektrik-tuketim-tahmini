@@ -282,12 +282,43 @@ def gun_kur_sayfasi():
                "Tahmin, tüketimin 2026 sonundaki düzeyine göre yapılıyor.")
 
 
+def karsilastir_sayfasi():
+    st.title("İki günü karşılaştır")
+    df = tuketim_hazirla()
+    ilk, son = df["gun"].min().date(), df["gun"].max().date()
+
+    # İki tarih kutusunu yan yana koy
+    k1, k2 = st.columns(2)
+    gun1 = k1.date_input("Birinci gün", pd.Timestamp("2025-07-28"),
+                         min_value=ilk, max_value=son, format="DD.MM.YYYY")
+    gun2 = k2.date_input("İkinci gün", pd.Timestamp("2025-06-06"),
+                         min_value=ilk, max_value=son, format="DD.MM.YYYY")
+    if gun1 == gun2:
+        st.info("Karşılaştırmak için iki farklı gün seç.")
+        st.stop()
+
+    # Seçilen iki günün saatlik verisini al
+    parcalar = []
+    for gun, sutun in [(gun1, k1), (gun2, k2)]:
+        parca = df[df["gun"] == pd.Timestamp(gun)].copy()
+        parca["tur"] = tarih_yaz(pd.Timestamp(gun))
+        parcalar.append(parca)
+        sutun.metric("Günün ortalaması", f"{sayi(parca['tuketim'].mean())} MWh")
+
+    # İki günü birleştirip üst üste çiz
+    tablo = pd.concat(parcalar)
+    tablo["deger"] = tablo["tuketim"].map(sayi)
+    sira = [tarih_yaz(pd.Timestamp(gun1)), tarih_yaz(pd.Timestamp(gun2))]
+    st.altair_chart(grafik.saat_cizgileri(tablo[["saat", "tuketim", "tur", "deger"]], sira))
+
+
 # --- Menü ---
 
 SAYFALAR = {
     "Özet": ozet_sayfasi,
     "Kendi gününü kur": gun_kur_sayfasi,
     "Zaman içinde tüketim": zaman_sayfasi,
+    "İki günü karşılaştır": karsilastir_sayfasi,
     "Ne zaman çalıştırayım?": sakin_sayfasi,
     "Olağandışı günler": olagandisi_sayfasi,
     "Hava ve tüketim": sicaklik_sayfasi,
