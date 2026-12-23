@@ -1,4 +1,4 @@
-import os
+﻿import os
 import sys
 
 import pandas as pd
@@ -173,7 +173,7 @@ def sakin_sayfasi():
     saatlik["secili"] = saatlik["saat"].between(bas, bit - 1)
     saatlik["deger"] = saatlik["tuketim"].map(sayi)
     st.altair_chart(grafik.saat_cubuklari(saatlik))
-    st.caption("Mavi saatler önerilen aralık. Bu bir fiyat bilgisi değil, sadece tüketim yoğunluğu.")
+    st.caption("Yeşil saatler önerilen aralık. Bu bir fiyat bilgisi değil, sadece tüketim yoğunluğu.")
 
 
 def olagandisi_sayfasi():
@@ -191,7 +191,7 @@ def olagandisi_sayfasi():
     tablo["beklenen_yazi"] = tablo["beklenen"].map(sayi)
     sutunlar = ["tarih", "fark", "yazi", "deger", "beklenen_yazi"]
     st.altair_chart(grafik.fark_cubuklari(tablo[sutunlar]))
-    st.caption("Turuncu: beklenenden fazla. Mavi: beklenenden az. "
+    st.caption("Turuncu: beklenenden fazla. Yeşil: beklenenden az. "
                "Beklenen değer, önceki ve sonraki 3 haftanın aynı günlerinin medyanı.")
 
     with st.expander("Bildiklerimiz"):
@@ -330,3 +330,4 @@ st.sidebar.markdown("## ⚡ Elektrik Tüketimi")
 secilen_sayfa = st.sidebar.radio("Sayfalar", list(SAYFALAR), label_visibility="collapsed")
 st.sidebar.caption("Veri: EPİAŞ ve Open-Meteo")
 SAYFALAR[secilen_sayfa]()
+

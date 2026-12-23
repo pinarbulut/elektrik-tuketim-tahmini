@@ -6,15 +6,16 @@ gatherUsageStats = false
 
 [theme]
 base = "light"
-primaryColor = "#1f6feb"
+primaryColor = "#0f766e"
 backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f3f6fa"
-textColor = "#14213d"
-borderColor = "#d9e0ea"
+secondaryBackgroundColor = "#f2f7f6"
+textColor = "#0f2e2c"
+borderColor = "#d7e5e2"
 baseRadius = "0.6rem"
 
 [theme.sidebar]
-backgroundColor = "#14213d"
-secondaryBackgroundColor = "#22325a"
-textColor = "#f3f6fa"
-borderColor = "#34456f"
+backgroundColor = "#0f2e2c"
+secondaryBackgroundColor = "#1a4542"
+textColor = "#f2f7f6"
+borderColor = "#2b605b"
+

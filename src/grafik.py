@@ -1,6 +1,6 @@
-import altair as alt
+﻿import altair as alt
 
-MAVI = "#1f6feb"
+MAVI = "#0f766e"
 TURUNCU = "#e8590c"
 ACIK = "#c3cddb"
 YAZI = "#4a5878"
@@ -129,3 +129,4 @@ def senaryo_cizgileri(tablo, sira):
                      alt.Tooltip("deger:N", title="MWh")],
         )
     )
+
