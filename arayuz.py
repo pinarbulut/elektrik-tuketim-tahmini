@@ -6,28 +6,33 @@ import streamlit as st
 
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
 
+import grafik
+from grafik import AYLAR, sayi, yuzde
+from gun_tahmini import GUN_TURLERI, gun_tahmin_et, gun_turu_ekle, model_kur
 from hava_durumu import SICAKLIK_DOSYASI, sicaklik_indir, sicaklik_oku
 from kesif import en_yuksek_gunler, olagandisi_gunler, sakin_saat
 from sicaklik_karsilastir import karsilastir
 from tahmin import senaryo, senaryo_modeli
-from temizle import birlestir, gunluk_tablo, mevsim_bul, zaman_sutunlari_ekle
+from temizle import GUNLER, birlestir, gunluk_tablo, mevsim_bul, zaman_sutunlari_ekle
 from veri_yukle import tuketim_oku
 
-MAVI = "#257de0"
-TURUNCU = "#f47230"
 MEVSIMLER = ["Kış", "İlkbahar", "Yaz", "Sonbahar"]
+UZUN_AYLAR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz",
+              "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
 
 
-def sayi(deger):
-    """38584.2 -> 38.584"""
-    return f"{deger:,.0f}".replace(",", ".")
-
+# --- Veri hazırlama ---
 
 @st.cache_data
 def tuketim_hazirla():
     df = zaman_sutunlari_ekle(tuketim_oku())
     df["mevsim"] = df["ay"].map(mevsim_bul)
     return df
+
+
+@st.cache_data
+def olagandisi_hazirla():
+    return olagandisi_gunler(tuketim_hazirla(), kac=2000)
 
 
 @st.cache_data
@@ -45,120 +50,252 @@ def model_hazirla():
     return senaryo_modeli(sicaklik_hazirla())
 
 
-st.set_page_config(page_title="Türkiye Elektrik Tüketimi", layout="wide")
-st.title("Türkiye Elektrik Tüketimi")
-st.caption("EPİAŞ saatlik tüketim verisi, Kasım 2023 - Ekim 2026")
+@st.cache_resource
+def gun_modeli_hazirla():
+    return model_kur(gun_turu_ekle(sicaklik_hazirla()))
 
-df = tuketim_hazirla()
 
-ilk_gun = df["gun"].min().date()
-son_gun = df["gun"].max().date()
-aralik = st.sidebar.date_input(
-    "Tarih aralığı", (ilk_gun, son_gun), min_value=ilk_gun, max_value=son_gun, format="DD.MM.YYYY"
-)
-st.sidebar.caption("Tarih aralığı sadece Tüketim sekmesini değiştirir.")
-if len(aralik) != 2:
-    st.info("Bitiş tarihini de seç.")
+def tarih_yaz(gun):
+    return f"{gun.day} {UZUN_AYLAR[gun.month - 1]} {gun.year}, {GUNLER[gun.dayofweek]}"
+
+
+def sicaklik_yoksa_dur():
+    """Sıcaklık dosyası yoksa indirme düğmesi gösterir ve sayfayı orada bitirir."""
+    if os.path.exists(SICAKLIK_DOSYASI):
+        return
+    with st.container(border=True):
+        st.write("**Bu sayfa için sıcaklık verisi gerekiyor.**")
+        st.write("7 şehrin 3 yıllık sıcaklığı bir kere indirilecek, sonra hep hazır olacak.")
+        if st.button("Sıcaklık verisini indir", type="primary"):
+            try:
+                with st.spinner("İndiriliyor, biraz sürebilir..."):
+                    sicaklik_indir()
+            except Exception:
+                st.error("İndirilemedi. İnternetini kontrol edip tekrar dene.")
+                st.stop()
+            st.rerun()
     st.stop()
 
-sekme1, sekme2, sekme3, sekme4, sekme5 = st.tabs(
-    ["Tüketim", "Sıcaklık", "Ya hava değişirse?", "Olağandışı günler", "Sakin saat"]
-)
 
-with sekme1:
-    secim = df[df["gun"].between(pd.Timestamp(aralik[0]), pd.Timestamp(aralik[1]))]
+# --- Sayfalar ---
+
+def ozet_sayfasi():
+    st.title("Türkiye elektriği ne zaman harcıyor?")
+    st.write("Kasım 2023 ile Ekim 2026 arasındaki 26.304 saatin tüketimine baktık. Öne çıkanlar burada.")
+
+    df = tuketim_hazirla()
+    rekor = df.loc[df["tuketim"].idxmax()]
+    mevsim_ort = df.groupby("mevsim")["tuketim"].mean()
+    ici = df.loc[~df["hafta_sonu"], "tuketim"].mean()
+    sonu = df.loc[df["hafta_sonu"], "tuketim"].mean()
+
     k1, k2, k3 = st.columns(3)
-    k1.metric("Ortalama (MWh)", sayi(secim["tuketim"].mean()))
-    k2.metric("En yüksek saat (MWh)", sayi(secim["tuketim"].max()))
-    k3.metric("En düşük saat (MWh)", sayi(secim["tuketim"].min()))
+    with k1.container(border=True):
+        st.metric("Rekor saat", f"{sayi(rekor['tuketim'])} MWh")
+        st.caption(f"{tarih_yaz(rekor['zaman'])}, saat {rekor['saat']}:00")
+    with k2.container(border=True):
+        st.metric("Yaz, ilkbahara göre", yuzde((mevsim_ort["Yaz"] / mevsim_ort["İlkbahar"] - 1) * 100))
+        st.caption("Zirve kışın değil, yazın yaşanıyor")
+    with k3.container(border=True):
+        st.metric("Hafta sonu, hafta içine göre", yuzde((sonu / ici - 1) * 100))
+        st.caption("İş yerleri kapanınca tüketim düşüyor")
 
-    st.subheader("Günlük ortalama tüketim")
-    st.line_chart(secim.groupby("gun")["tuketim"].mean(), color=MAVI, x_label="Tarih", y_label="MWh")
+    st.subheader("Bir gün nasıl geçiyor?")
+    st.write("Hafta içi mesai saatleri yüksek. Hafta sonu ise en yoğun saat akşama kayıyor.")
+    egri = df.groupby(["hafta_sonu", "saat"], as_index=False)["tuketim"].mean()
+    egri["tur"] = egri["hafta_sonu"].map({False: "Hafta içi", True: "Hafta sonu"})
+    egri["deger"] = egri["tuketim"].map(sayi)
+    st.altair_chart(grafik.saat_cizgileri(egri, ["Hafta içi", "Hafta sonu"]))
 
-    st.subheader("Saatlere göre ortalama")
-    st.line_chart(secim.groupby("saat")["tuketim"].mean(), color=MAVI, x_label="Saat", y_label="MWh")
 
-    st.subheader("En çok tüketilen 10 gün")
+def zaman_sayfasi():
+    st.title("Zaman içinde tüketim")
+    st.write("Bir dönem seç, o dönemin tüketimini gör. Çizginin üstünde gezinince günün değeri çıkar.")
+
+    df = tuketim_hazirla()
+    ilk, son = df["gun"].min(), df["gun"].max()
+    donemler = {
+        "Tümü": (ilk, son),
+        "Son 1 yıl": (son - pd.Timedelta(days=364), son),
+        "Yaz 2025": (pd.Timestamp("2025-06-01"), pd.Timestamp("2025-08-31")),
+        "Yaz 2026": (pd.Timestamp("2026-06-01"), pd.Timestamp("2026-08-31")),
+    }
+    secilen = st.segmented_control("Dönem", list(donemler) + ["Kendim seçeyim"], default="Tümü")
+    if secilen == "Kendim seçeyim":
+        aralik = st.date_input("Başlangıç ve bitiş", (ilk.date(), son.date()),
+                               min_value=ilk.date(), max_value=son.date(), format="DD.MM.YYYY")
+        if len(aralik) != 2:
+            st.info("Şimdi bitiş tarihini seç.")
+            st.stop()
+        bas, bit = pd.Timestamp(aralik[0]), pd.Timestamp(aralik[1])
+    else:
+        bas, bit = donemler[secilen or "Tümü"]
+
+    secim = df[df["gun"].between(bas, bit)]
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Ortalama", f"{sayi(secim['tuketim'].mean())} MWh")
+    k2.metric("En yüksek saat", f"{sayi(secim['tuketim'].max())} MWh")
+    k3.metric("En düşük saat", f"{sayi(secim['tuketim'].min())} MWh")
+
+    gunluk = secim.groupby("gun", as_index=False)["tuketim"].mean()
+    gunluk["tarih"] = gunluk["gun"].map(tarih_yaz)
+    gunluk["deger"] = gunluk["tuketim"].map(sayi)
+    st.altair_chart(grafik.zaman_grafigi(gunluk))
+
+    st.subheader("Bu dönemin en yoğun 10 günü")
     tablo = en_yuksek_gunler(secim)
-    tablo["gun"] = tablo["gun"].dt.strftime("%d.%m.%Y")
-    tablo["tuketim"] = tablo["tuketim"].map(sayi)
-    st.dataframe(tablo.rename(columns={"gun": "Gün", "tuketim": "Ortalama (MWh)"}), hide_index=True)
+    st.dataframe(
+        pd.DataFrame({"Gün": tablo["gun"].map(tarih_yaz), "Ortalama (MWh)": tablo["tuketim"].map(sayi)}),
+        hide_index=True,
+    )
 
-sicaklik_var = os.path.exists(SICAKLIK_DOSYASI)
 
-with sekme2:
-    if not sicaklik_var:
-        st.info("Sıcaklık verisi henüz indirilmemiş.")
-        if st.button("Sıcaklık verisini indir"):
-            with st.spinner("7 şehir indiriliyor..."):
-                sicaklik_indir()
-            st.rerun()
-    else:
-        gunluk = sicaklik_hazirla()
-        is_gunu = gunluk[~gunluk["hafta_sonu"] & (gunluk["tatil"] == "")]
-        st.subheader("Sıcaklığa göre günlük tüketim")
-        st.caption("Her nokta bir iş günü. Hafta sonu ve tatiller çıkarıldı.")
-        st.scatter_chart(
-            is_gunu, x="sicaklik", y="tuketim", color=MAVI,
-            x_label="Türkiye sıcaklığı (°C)", y_label="Ortalama tüketim (MWh)",
-        )
-        st.subheader("Hangi sıcaklık tüketimi daha iyi açıklıyor?")
-        st.caption("R2 ne kadar 1'e yakınsa o sıcaklık tüketimi o kadar iyi açıklıyor.")
-        r2 = karsilastirma_hazirla()
-        for sutun, (ad, deger) in zip(st.columns(3), r2.items()):
-            sutun.metric(ad, f"{deger:.3f}".replace(".", ","))
+def sakin_sayfasi():
+    st.title("Makineyi ne zaman çalıştırayım?")
+    st.write("Çamaşır, bulaşık ya da araç şarjı. Şebekenin en rahat olduğu saatleri bulalım.")
 
-with sekme3:
-    if not sicaklik_var:
-        st.info("Bu bölüm için önce Sıcaklık sekmesinden veriyi indir.")
-    else:
-        fark = st.slider("Hava her gün kaç derece farklı olsaydı?", -5, 5, 2)
-        gunluk = sicaklik_hazirla()
-        model, isitma, sogutma = model_hazirla()
-        sonuc = senaryo(gunluk, model, isitma, sogutma, fark)
-        sonuc["mevsim"] = sonuc["ay"].map(mevsim_bul)
-
-        ort = sonuc.groupby("mevsim")[["simdiki", "senaryo"]].mean()
-        for sutun, mevsim in zip(st.columns(4), MEVSIMLER):
-            degisim = (ort.loc[mevsim, "senaryo"] / ort.loc[mevsim, "simdiki"] - 1) * 100
-            sutun.metric(mevsim, f"%{degisim:+.1f}".replace(".", ","))
-
-        aylik = sonuc.groupby("ay")[["simdiki", "senaryo"]].mean()
-        aylik.columns = ["Şimdiki hava", "Senaryo"]
-        st.line_chart(aylik, color=[MAVI, TURUNCU], x_label="Ay", y_label="Ortalama tüketim (MWh)")
-        st.caption(
-            "Bu bir tahmin. Model geçmişteki ilişkinin aynı kaldığını varsayıyor. "
-            "Örneğin klima sayısının artmasını hesaba katmıyor."
-        )
-
-with sekme4:
-    st.subheader("Takvimde tatil görünmüyor ama tüketim beklenenden çok farklı")
-    st.caption("Beklenen değer, önceki ve sonraki 3 haftanın aynı günlerinin medyanı.")
-    bayram_haric = st.checkbox("Bayram çevresindeki günleri gizle")
-    tablo = olagandisi_gunler(df, kac=1000)
-    if bayram_haric:
-        tablo = tablo[~tablo["bayrama_yakin"]]
-    tablo = tablo.head(15).copy()
-    tablo["gun"] = tablo["gun"].dt.strftime("%d.%m.%Y")
-    tablo["tuketim"] = tablo["tuketim"].map(sayi)
-    tablo["beklenen"] = tablo["beklenen"].map(sayi)
-    tablo["fark_%"] = tablo["fark_%"].map(lambda f: f"{f:+.1f}".replace(".", ","))
-    tablo["bayrama_yakin"] = tablo["bayrama_yakin"].map({True: "Evet", False: "Hayır"})
-    tablo.columns = ["Gün", "Gerçek (MWh)", "Beklenen (MWh)", "Fark (%)", "Bayrama yakın mı?"]
-    st.dataframe(tablo, hide_index=True)
-
-with sekme5:
-    st.subheader("Çamaşır makinesini ne zaman çalıştırayım?")
-    st.caption("Şebekenin en az yüklü olduğu saatleri bulur. Fiyat değil, tüketim yoğunluğu.")
+    df = tuketim_hazirla()
     k1, k2, k3 = st.columns(3)
-    mevsim = k1.selectbox("Mevsim", MEVSIMLER)
-    gun_tipi = k2.selectbox("Gün", ["Hafta içi", "Hafta sonu"])
-    sure = k3.slider("Kaç saat sürecek?", 1, 6, 2)
-    gunduz = st.checkbox("Sadece 08:00 - 24:00 arası olsun", value=True)
+    mevsim = k1.selectbox("Hangi mevsim?", MEVSIMLER)
+    gun_tipi = k2.selectbox("Hangi gün?", ["Hafta içi", "Hafta sonu"])
+    sure = k3.selectbox("Kaç saat sürecek?", [1, 2, 3, 4, 5, 6], index=1)
+    gunduz = st.toggle("Gece yarısından sabah 8'e kadar olan saatleri önerme", value=True)
 
     secim = df[(df["mevsim"] == mevsim) & (df["hafta_sonu"] == (gun_tipi == "Hafta sonu"))]
     bas, bit, ort = sakin_saat(secim, sure, gunduz)
-    st.metric("En sakin aralık", f"{bas:02d}:00 - {bit:02d}:00")
-    zirve = secim.groupby("saat")["tuketim"].mean().max()
-    st.write(f"Bu aralıkta tüketim, günün en yoğun saatine göre %{(1 - ort / zirve) * 100:.0f} daha düşük.")
-    st.bar_chart(secim.groupby("saat")["tuketim"].mean(), color=MAVI, x_label="Saat", y_label="MWh")
+    saatlik = secim.groupby("saat", as_index=False)["tuketim"].mean()
+    fark = (1 - ort / saatlik["tuketim"].max()) * 100
+
+    with st.container(border=True):
+        st.metric("En sakin aralık", f"{bas:02d}:00 - {bit:02d}:00")
+        st.write(f"Günün en yoğun saatine göre tüketim %{fark:.0f} daha az.")
+
+    saatlik["secili"] = saatlik["saat"].between(bas, bit - 1)
+    saatlik["deger"] = saatlik["tuketim"].map(sayi)
+    st.altair_chart(grafik.saat_cubuklari(saatlik))
+    st.caption("Mavi saatler önerilen aralık. Bu bir fiyat bilgisi değil, sadece tüketim yoğunluğu.")
+
+
+def olagandisi_sayfasi():
+    st.title("Olağandışı günler")
+    st.write("Takvimde resmi tatil değil ama tüketim beklenenden çok farklı. Sence o gün ne oldu?")
+
+    bayram = st.segmented_control("Göster", ["Bayramla ilgisi olmayanlar", "Bayram çevresi"],
+                                  default="Bayramla ilgisi olmayanlar")
+    tablo = olagandisi_hazirla()
+    tablo = tablo[tablo["bayrama_yakin"] == (bayram == "Bayram çevresi")].head(15).copy()
+    tablo["tarih"] = tablo["gun"].map(lambda g: f"{g.day} {UZUN_AYLAR[g.month - 1]} {g.year}")
+    tablo["fark"] = tablo["fark_%"]
+    tablo["yazi"] = tablo["fark"].map(yuzde)
+    tablo["deger"] = tablo["tuketim"].map(sayi)
+    tablo["beklenen_yazi"] = tablo["beklenen"].map(sayi)
+    sutunlar = ["tarih", "fark", "yazi", "deger", "beklenen_yazi"]
+    st.altair_chart(grafik.fark_cubuklari(tablo[sutunlar]))
+    st.caption("Turuncu: beklenenden fazla. Mavi: beklenenden az. "
+               "Beklenen değer, önceki ve sonraki 3 haftanın aynı günlerinin medyanı.")
+
+    with st.expander("Bildiklerimiz"):
+        st.write("- **31 Mart 2024:** Yerel seçim günü")
+        st.write("- **28 Ekim 2024:** Cumhuriyet Bayramı'ndan önceki pazartesi")
+        st.write("- **31 Aralık 2024:** Yılbaşından önceki gün")
+
+
+def sicaklik_sayfasi():
+    st.title("Hava tüketimi nasıl etkiliyor?")
+    st.write("Her nokta bir iş günü. Hafta sonu ve tatiller çıkarıldı çünkü onlar zaten düşük.")
+    sicaklik_yoksa_dur()
+
+    gunluk = sicaklik_hazirla()
+    is_gunu = gunluk[~gunluk["hafta_sonu"] & (gunluk["tatil"] == "")].copy()
+    is_gunu["tarih"] = is_gunu["gun"].map(tarih_yaz)
+    is_gunu["derece"] = is_gunu["sicaklik"].map(lambda s: f"{s:.1f} °C".replace(".", ","))
+    is_gunu["deger"] = is_gunu["tuketim"].map(sayi)
+    st.altair_chart(grafik.sicaklik_noktalari(is_gunu[["sicaklik", "tuketim", "tarih", "derece", "deger"]]))
+
+    st.subheader("Hangi bölgenin havasına bakmalı?")
+    st.write("Türkiye için tek sıcaklık seçmenin üç yolunu denedik. Yüzde ne kadar yüksekse "
+             "o sıcaklık tüketimdeki değişimi o kadar iyi açıklıyor.")
+    for sutun, (ad, r2) in zip(st.columns(3), karsilastirma_hazirla().items()):
+        with sutun.container(border=True):
+            st.metric(ad, f"%{r2 * 100:.1f}".replace(".", ","))
+
+
+def senaryo_sayfasi():
+    st.title("Ya hava değişirse?")
+    st.write("Kaydırıcıyı oynat. Son 3 yılın her günü daha sıcak ya da daha soğuk olsaydı ne olurdu?")
+    sicaklik_yoksa_dur()
+
+    fark = st.slider("Hava kaç derece farklı olsun?", -5, 5, 2, format="%+d °C")
+    sonuc = senaryo(sicaklik_hazirla(), *model_hazirla(), fark)
+    sonuc["mevsim"] = sonuc["ay"].map(mevsim_bul)
+
+    ort = sonuc.groupby("mevsim")[["simdiki", "senaryo"]].mean()
+    for sutun, mevsim in zip(st.columns(4), MEVSIMLER):
+        with sutun.container(border=True):
+            st.metric(mevsim, yuzde((ort.loc[mevsim, "senaryo"] / ort.loc[mevsim, "simdiki"] - 1) * 100))
+
+    aylik = sonuc.groupby("ay", as_index=False)[["simdiki", "senaryo"]].mean()
+    aylik = aylik.rename(columns={"simdiki": "Şimdiki hava", "senaryo": "Senaryo"})
+    aylik = aylik.melt("ay", var_name="tur", value_name="tuketim")
+    aylik["ay_adi"] = aylik["ay"].map(lambda a: AYLAR[a - 1])
+    aylik["deger"] = aylik["tuketim"].map(sayi)
+    st.altair_chart(grafik.senaryo_cizgileri(aylik, ["Şimdiki hava", "Senaryo"]))
+    st.caption("Bu bir tahmin. Geçmişteki ilişkinin aynı kaldığını varsayıyor, "
+               "örneğin klima sayısının artmasını hesaba katmıyor.")
+
+
+def gun_kur_sayfasi():
+    st.title("Kendi gününü kur")
+    st.write("Bir gün hayal et, o gün Türkiye'nin ne kadar elektrik harcayacağını tahmin edelim.")
+    sicaklik_yoksa_dur()
+
+    gunluk = gun_turu_ekle(sicaklik_hazirla())
+    kurulan = gun_modeli_hazirla()
+
+    k1, k2, k3 = st.columns(3)
+    ay = UZUN_AYLAR.index(k1.selectbox("Hangi ay?", UZUN_AYLAR, index=6)) + 1
+    haftanin_gunu = GUNLER.index(k2.selectbox("Hangi gün?", GUNLER))
+    tur = k3.selectbox("Nasıl bir gün?", GUN_TURLERI)
+
+    # Kaydırıcı, o ayda gerçekten görülen sıcaklıkların dışına çıkmıyor
+    ay_sicaklik = gunluk.loc[gunluk["ay"] == ay, "sicaklik"]
+    normal = int(round(ay_sicaklik.mean()))
+    derece = st.slider("Türkiye ortalama sıcaklığı", int(ay_sicaklik.min()), int(ay_sicaklik.max()) + 1,
+                       normal, format="%d °C", key=f"derece_{ay}")
+
+    son_gun = gunluk["gun"].max()
+    sonuc = gun_tahmin_et(kurulan, ay, haftanin_gunu, derece, tur, son_gun)
+    siradan = gun_tahmin_et(kurulan, ay, haftanin_gunu, normal, "Normal gün", son_gun)
+    hava_etkisi = gun_tahmin_et(kurulan, ay, haftanin_gunu, derece, "Normal gün", son_gun) - siradan
+    tur_etkisi = sonuc - siradan - hava_etkisi
+
+    with st.container(border=True):
+        st.metric("Tahmin (saatlik ortalama)", f"{sayi(sonuc)} MWh")
+        st.write(f"Bu ayın sıradan bir {GUNLER[haftanin_gunu].lower()} gününe göre "
+                 f"**{yuzde((sonuc / siradan - 1) * 100)}**")
+
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Sıradan gün", f"{sayi(siradan)} MWh")
+    k2.metric("Havanın etkisi", f"{hava_etkisi:+,.0f} MWh".replace(",", "."))
+    k3.metric("Gün türünün etkisi", f"{tur_etkisi:+,.0f} MWh".replace(",", "."))
+    st.caption(f"Sıradan gün: {UZUN_AYLAR[ay - 1]} ayının ortalama sıcaklığı olan {normal} °C'de tatil olmayan bir gün. "
+               "Tahmin, tüketimin 2026 sonundaki düzeyine göre yapılıyor.")
+
+
+# --- Menü ---
+
+SAYFALAR = {
+    "Özet": ozet_sayfasi,
+    "Kendi gününü kur": gun_kur_sayfasi,
+    "Zaman içinde tüketim": zaman_sayfasi,
+    "Ne zaman çalıştırayım?": sakin_sayfasi,
+    "Olağandışı günler": olagandisi_sayfasi,
+    "Hava ve tüketim": sicaklik_sayfasi,
+    "Ya hava değişirse?": senaryo_sayfasi,
+}
+
+st.set_page_config(page_title="Türkiye Elektrik Tüketimi", page_icon="⚡", layout="centered")
+st.sidebar.markdown("## ⚡ Elektrik Tüketimi")
+secilen_sayfa = st.sidebar.radio("Sayfalar", list(SAYFALAR), label_visibility="collapsed")
+st.sidebar.caption("Veri: EPİAŞ ve Open-Meteo")
+SAYFALAR[secilen_sayfa]()
