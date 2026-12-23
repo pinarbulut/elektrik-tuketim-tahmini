@@ -11,7 +11,7 @@ from temizle import birlestir, derece_gun, esik_bul, gunluk_tablo, zaman_sutunla
 from veri_yukle import tuketim_oku
 
 DINI_BAYRAMLAR = ["Ramazan Bayramı", "Kurban Bayramı"]
-GUN_TURLERI = ["Normal gün", "Arife", "Dini bayram", "Diğer resmi tatil"]
+GUN_TURLERI = ["Normal gün", "Arife", "Dini bayram", "Diğer resmi tatil", "Köprü günü"]
 ILK_GUN = pd.Timestamp("2023-11-01")
 
 
@@ -23,6 +23,12 @@ def gun_turu_ekle(gunluk):
 
     gunluk["tur"] = "Normal gün"
     gunluk.loc[gunluk["tatil"] != "", "tur"] = "Diğer resmi tatil"
+    # Köprü günü: iki boş gün arasındaki iş günü, en az biri resmi tatil
+    resmi = gunluk["tatil"] != ""
+    bos = resmi | gunluk["hafta_sonu"]
+    arada = bos.shift(1, fill_value=False) & bos.shift(-1, fill_value=False)
+    resmiye_komsu = resmi.shift(1, fill_value=False) | resmi.shift(-1, fill_value=False)
+    gunluk.loc[~bos & arada & resmiye_komsu, "tur"] = "Köprü günü"
     gunluk.loc[yarin_bayram & ~bayram, "tur"] = "Arife"
     gunluk.loc[bayram, "tur"] = "Dini bayram"
     return gunluk
