@@ -198,6 +198,12 @@ def olagandisi_sayfasi():
         st.write("- **31 Mart 2024:** Yerel seçim günü")
         st.write("- **28 Ekim 2024:** Cumhuriyet Bayramı'ndan önceki pazartesi")
         st.write("- **31 Aralık 2024:** Yılbaşından önceki gün")
+        st.write("- **5-9 Haziran 2024:** Büyük olasılıkla sıcak hava ve klima kullanımı "
+                 "([Habertürk, MGM verisi](https://www.haberturk.com/haziranda-53-yillik-sicaklik-rekoru-kirildi-son-dakika-haberleri-3702936))")
+        st.write("- **13-14 Mart 2025:** Hava çevre haftalardan yaklaşık 8 °C sıcaktı, ısıtma ihtiyacı azaldı")
+        st.write("- **21 Ocak 2026:** Hava çevre haftalardan yaklaşık 5,5 °C soğuktu, ısıtma ihtiyacı arttı")
+        st.write("- **13 Eylül 2024 ve 13 Eylül 2025:** Hava biraz daha sıcaktı, ama farkın tamamını açıklamıyor")
+        st.caption("Sıcaklıklar 7 şehrin ortalaması (Open-Meteo). Bunlar olası sebepler, kesin kanıt değil.")
 
 
 def sicaklik_sayfasi():
